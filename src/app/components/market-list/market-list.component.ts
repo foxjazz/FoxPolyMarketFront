@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Subject, debounceTime, distinctUntilChanged, switchMap } from 'rxjs';
+import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
 import { Market } from '../../models/market.model';
 import { MarketService } from '../../services/market.service';
 import { MarketCardComponent } from '../market-card/market-card.component';
@@ -36,21 +36,23 @@ export class MarketListComponent implements OnInit {
         switchMap((term) => {
           this.loading.set(true);
           this.error.set(null);
-          return term.trim()
+          const request$ = term.trim()
             ? this.marketService.search(term.trim())
             : this.marketService.getTrending();
+          return request$.pipe(
+            catchError((err) => {
+              console.error('[MarketListComponent] search failed', err);
+              this.error.set('Could not reach the market data. Is the API running?');
+              this.loading.set(false);
+              return of<Market[] | null>(null);
+            })
+          );
         })
       )
-      .subscribe({
-        next: (markets) => {
-          this.markets.set(markets);
-          this.loading.set(false);
-        },
-        error: (err) => {
-          console.error('[MarketListComponent] search failed', err);
-          this.error.set('Could not reach the market data. Is the API running?');
-          this.loading.set(false);
-        },
+      .subscribe((markets) => {
+        if (markets === null) return;
+        this.markets.set(markets);
+        this.loading.set(false);
       });
   }
 
