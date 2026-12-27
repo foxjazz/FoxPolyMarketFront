@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
+import { Subject, catchError, debounceTime, distinctUntilChanged, merge, of, switchMap } from 'rxjs';
 import { Market } from '../../models/market.model';
 import { MarketService } from '../../services/market.service';
 import { MarketCardComponent } from '../market-card/market-card.component';
@@ -20,6 +20,7 @@ export class MarketListComponent implements OnInit {
   searchTerm = '';
 
   private searchInput$ = new Subject<string>();
+  private searchSubmit$ = new Subject<string>();
 
   constructor(private marketService: MarketService) {
     console.log('[MarketListComponent] constructed');
@@ -29,26 +30,10 @@ export class MarketListComponent implements OnInit {
     console.log('[MarketListComponent] ngOnInit fired');
     this.loadTrending();
 
-    this.searchInput$
-      .pipe(
-        debounceTime(300),
-        distinctUntilChanged(),
-        switchMap((term) => {
-          this.loading.set(true);
-          this.error.set(null);
-          const request$ = term.trim()
-            ? this.marketService.search(term.trim())
-            : this.marketService.getTrending();
-          return request$.pipe(
-            catchError((err) => {
-              console.error('[MarketListComponent] search failed', err);
-              this.error.set('Could not reach the market data. Is the API running?');
-              this.loading.set(false);
-              return of<Market[] | null>(null);
-            })
-          );
-        })
-      )
+    const debounced$ = this.searchInput$.pipe(debounceTime(300), distinctUntilChanged());
+
+    merge(debounced$, this.searchSubmit$)
+      .pipe(switchMap((term) => this.executeSearch(term)))
       .subscribe((markets) => {
         if (markets === null) return;
         this.markets.set(markets);
@@ -59,6 +44,27 @@ export class MarketListComponent implements OnInit {
   onSearchChange(term: string): void {
     this.searchTerm = term;
     this.searchInput$.next(term);
+  }
+
+  onSearchSubmit(): void {
+    this.searchSubmit$.next(this.searchTerm);
+  }
+
+  private executeSearch(term: string) {
+    this.loading.set(true);
+    this.error.set(null);
+    const trimmed = term.trim();
+    const request$ = trimmed
+      ? this.marketService.search(trimmed)
+      : this.marketService.getTrending();
+    return request$.pipe(
+      catchError((err) => {
+        console.error('[MarketListComponent] search failed', err);
+        this.error.set('Could not reach the market data. Is the API running?');
+        this.loading.set(false);
+        return of<Market[] | null>(null);
+      })
+    );
   }
 
   private loadTrending(): void {
